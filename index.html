@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex,nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>写真の重複整理</title>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#1f2933;--sub:#5f6b7a;--line:#d5dbe3;--main:#1f5f8b;--main2:#2f7fb3;--warn:#b25e00;--ok:#2d7a4f;--danger:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Hiragino Sans","Yu Gothic",Meiryo,sans-serif;line-height:1.7}
+.wrap{max-width:1000px;margin:0 auto;padding:20px 16px 80px}
+h1{font-size:22px;margin:0 0 4px}
+.lead{color:var(--sub);font-size:14px;margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}
+.card h2{font-size:16px;margin:0 0 8px}
+.step{display:inline-block;background:var(--main);color:#fff;border-radius:50%;width:24px;height:24px;line-height:24px;text-align:center;font-size:13px;margin-right:6px}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--main);background:#fff;color:var(--main);padding:10px 16px}
+button.primary{background:var(--main);color:#fff}
+button.danger{background:var(--warn);border-color:var(--warn);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.note{font-size:13px;color:var(--sub)}
+.bar{height:12px;background:#e4e9ef;border-radius:6px;overflow:hidden;margin:8px 0}
+.bar>i{display:block;height:100%;width:0;background:var(--main2);transition:width .15s}
+.sum{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0}
+.sum div{background:#eef4f9;border-radius:8px;padding:8px 14px;font-size:14px}
+.sum b{font-size:20px;display:block}
+.group{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;background:#fff}
+.group .gh{font-size:13px;color:var(--sub);margin-bottom:6px}
+.members{display:flex;flex-wrap:wrap;gap:10px}
+.m{width:176px;border:2px solid var(--line);border-radius:8px;padding:6px;font-size:12px;word-break:break-all}
+.m.keep{border-color:var(--ok);background:#f2faf5}
+.m.move{border-color:#e2b98b;background:#fff8f0}
+.m .th{width:100%;height:110px;background:#eceff3;border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--sub);overflow:hidden}
+.m .th img{max-width:100%;max-height:110px;display:block}
+.m label{display:block;margin-top:4px;cursor:pointer}
+.tag{display:inline-block;font-size:11px;border-radius:4px;padding:0 6px;color:#fff}
+.tag.keep{background:var(--ok)}.tag.move{background:var(--warn)}
+.msg{padding:10px 12px;border-radius:8px;font-size:14px;margin:8px 0}
+.msg.err{background:#fdecea;color:var(--danger)}
+.msg.ok{background:#e8f5ee;color:var(--ok)}
+.msg.info{background:#eaf2f8;color:#17445f}
+#log{white-space:pre-wrap;font-size:12px;background:#f7f8fa;border:1px solid var(--line);border-radius:8px;padding:8px;max-height:200px;overflow:auto}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>写真の重複整理</h1>
+  <p class="lead">何度もコピーして増えてしまった同じ写真を見つけて、1枚だけ残します。<b>写真は削除しません。</b>写真はこの端末の中だけで処理し、外へは送りません。パソコン（Chrome / Edge）では重複を別フォルダへ移せます。iPadでは「どれを消せばよいか」を一覧にします。</p>
+
+  <div class="card" id="sec1">
+    <h2><span class="step">1</span>写真を選ぶ</h2>
+    <div class="row">
+      <button class="primary" id="btnPhotos">写真を選ぶ（まとめて選べます）</button>
+      <button id="btnPick" hidden>フォルダを選ぶ（パソコン用）</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="note"><input type="checkbox" id="optSimilar"> 見た目がほぼ同じ写真も重複に含める（撮り直し・再保存。連写や似た写真も入るので、確認して使ってください）</label>
+    </div>
+    <div class="row">
+      <label class="note"><input type="checkbox" id="optAll"> 写真・動画以外のファイルも対象にする（フォルダを選ぶときだけ）</label>
+    </div>
+    <p class="note" id="pickNote"></p>
+    <div class="msg err" id="apiNote" hidden></div>
+    <div class="msg info" id="folderInfo" hidden></div>
+  </div>
+
+  <div class="card" id="sec2" hidden>
+    <h2><span class="step">2</span>同じ写真をさがす</h2>
+    <div class="row"><button class="primary" id="btnScan">しらべる</button><span class="note" id="scanStat"></span></div>
+    <div class="bar"><i id="bar"></i></div>
+  </div>
+
+  <div class="card" id="sec3" hidden>
+    <h2><span class="step">3</span>見つかった重複を確認する</h2>
+    <div class="sum" id="sum"></div>
+    <p class="note">緑の枠が「残す写真」、オレンジの枠が「移す写真」です。残す写真は、各グループの「残す」を選び直せます。</p>
+    <div id="groups"></div>
+    <div class="row"><button id="btnMore" hidden>さらに表示</button></div>
+  </div>
+
+  <div class="card" id="sec4" hidden>
+    <h2 id="h4"><span class="step">4</span><span id="h4t">重複を「重複_確認用」フォルダへ移す</span></h2>
+    <p class="note" id="p4">移した写真は、フォルダの中の「重複_確認用…」にまとめて入ります。中身を見て問題がなければ、あなたの手で削除してください。元に戻したいときは、そのフォルダからファイルを戻すだけです（移動の記録も残ります）。</p>
+    <div class="row">
+      <button class="danger" id="btnMove">重複を移す</button>
+      <button id="btnCsv">一覧をCSVで保存</button>
+    </div>
+    <div class="msg info" id="noMove" hidden>このブラウザ（iPadなど）では、ファイルを移せません。下の「消す写真の名前一覧」を見て、写真アプリまたはファイルアプリで消してください。パソコンのChrome / Edgeで開くと、重複を別フォルダへ移せます。</div>
+    <div id="listBox" hidden>
+      <h3 style="font-size:15px;margin:12px 0 4px">消す写真の名前一覧</h3>
+      <p class="note">各グループで「残す」以外の写真です。ファイルアプリから選んだ写真は元の名前が出ます。写真アプリから選んだ写真は、名前が「image」などに変わることがあります。</p>
+      <textarea id="delList" readonly style="width:100%;height:160px;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
+      <div class="row" style="margin-top:6px"><button id="btnCopy">名前の一覧をコピー</button></div>
+      <div class="msg info" style="margin-top:10px"><b>写真アプリの中の重複なら：</b>iPad標準の機能で、まとめて整理できます。<br>「写真」→「アルバム」→いちばん下の「ユーティリティ」→「重複項目」→「結合」。同じ写真が1枚にまとまり、残りは「最近削除した項目」へ移ります。</div>
+    </div>
+    <div id="result"></div>
+    <div id="log" hidden></div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+var IMG_EXT = ['jpg','jpeg','png','gif','bmp','webp','heic','heif','tif','tiff','dng','raw','cr2','nef','arw','mov','mp4','m4v','avi','mts'];
+var PREVIEW_EXT = ['jpg','jpeg','png','gif','bmp','webp'];
+var MAX_SIZE = 512*1024*1024;      // これより大きいファイルは対象外
+var HASH_CONCURRENCY = 3;
+var PAGE = 30;
+var $ = function(id){ return document.getElementById(id); };
+var HAS_FS = typeof window.showDirectoryPicker === 'function' && location.search.indexOf('mode=list') < 0;
+
+var state = { root:null, items:[], skipped:[], groups:[], shown:0, mode:'fs', scanning:false };
+
+function fmtSize(n){ if(n>=1073741824) return (n/1073741824).toFixed(2)+' GB'; if(n>=1048576) return (n/1048576).toFixed(1)+' MB'; return Math.max(1,Math.round(n/1024))+' KB'; }
+function fmtDate(t){ var d=new Date(t); return d.getFullYear()+'/'+(d.getMonth()+1)+'/'+d.getDate()+' '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+function extOf(n){ var i=n.lastIndexOf('.'); return i<0?'':n.slice(i+1).toLowerCase(); }
+function esc(s){ return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
+
+/* ---------- フォルダ読み込み ---------- */
+var DUP_PREFIX = '重複_確認用';
+async function scanDir(handle, prefix, opts, out){
+  for await (var entry of handle.entries()){
+    var name = entry[0], h = entry[1];
+    if(h.kind === 'directory'){
+      if(name.indexOf(DUP_PREFIX) === 0 || name[0] === '.') continue;
+      await scanDir(h, prefix + name + '/', opts, out);
+    } else {
+      if(name[0] === '.') continue;
+      var ext = extOf(name);
+      if(!opts.all && IMG_EXT.indexOf(ext) < 0) continue;
+      var f = await h.getFile();
+      out.push({ path: prefix + name, name: name, ext: ext, size: f.size, mtime: f.lastModified, file: f, parent: handle });
+    }
+  }
+}
+function itemsFromFileList(list, opts){
+  var out = [];
+  for(var i=0;i<list.length;i++){
+    var f = list[i], rel = f.webkitRelativePath || f.name;
+    var parts = rel.split('/'); if(parts.length>1) parts.shift();        // 先頭のフォルダ名は除く
+    var path = parts.join('/'), name = f.name, ext = extOf(name);
+    if(name[0]==='.') continue;
+    if(path.indexOf(DUP_PREFIX)===0) continue;
+    if(!opts.all && IMG_EXT.indexOf(ext) < 0) continue;
+    out.push({ path: path, name: name, ext: ext, size: f.size, mtime: f.lastModified, file: f, parent: null });
+  }
+  return out;
+}
+
+/* ---------- 同じ写真の判定 ---------- */
+function hex(buf){ var a=new Uint8Array(buf), s=''; for(var i=0;i<a.length;i++) s+=('0'+a[i].toString(16)).slice(-2); return s; }
+async function sha256(file){ return hex(await crypto.subtle.digest('SHA-256', await file.arrayBuffer())); }
+
+async function findDuplicates(items, onProgress, opts){
+  opts = opts || {};
+  var skipped = [], usable = [];
+  items.forEach(function(it){ (it.size > MAX_SIZE ? skipped : usable).push(it); });
+  var bySize = new Map();
+  usable.forEach(function(it){ var k=it.size; if(!bySize.has(k)) bySize.set(k,[]); bySize.get(k).push(it); });
+  var cands = []; bySize.forEach(function(arr){ if(arr.length>1) cands = cands.concat(arr); });
+  var done = 0, total = cands.length, idx = 0;
+  async function worker(){
+    while(idx < cands.length){
+      var it = cands[idx++];
+      try { it.hash = await sha256(it.file); } catch(e){ it.hash = null; it.error = String(e); }
+      done++; if(onProgress) onProgress(done, total);
+    }
+  }
+  var ws = []; for(var i=0;i<HASH_CONCURRENCY;i++) ws.push(worker());
+  await Promise.all(ws);
+  var byHash = new Map();
+  cands.forEach(function(it){ if(!it.hash) return; var k=it.size+':'+it.hash; if(!byHash.has(k)) byHash.set(k,[]); byHash.get(k).push(it); });
+  var groups = [];
+  byHash.forEach(function(arr){ if(arr.length>1) groups.push(makeGroup(arr)); });
+  if(opts.similar) groups = await mergeSimilar(usable, groups, onProgress);
+  groups.sort(function(a,b){ return b.items[0].size*b.items.length - a.items[0].size*a.items.length; });
+  return { groups: groups, skipped: skipped, total: items.length };
+}
+/* 見た目がほぼ同じ写真: 縮小した画像の明暗の並び(dHash)が近いものをまとめる */
+async function dhash(file){
+  try{
+    var bm = await createImageBitmap(file);
+    var c = document.createElement('canvas'); c.width = 9; c.height = 8;
+    var g = c.getContext('2d'); g.drawImage(bm, 0, 0, 9, 8); if(bm.close) bm.close();
+    var d = g.getImageData(0,0,9,8).data, bits = [];
+    function gray(x,y){ var i=(y*9+x)*4; return 0.299*d[i]+0.587*d[i+1]+0.114*d[i+2]; }
+    for(var y=0;y<8;y++) for(var x=0;x<8;x++) bits.push(gray(x,y) > gray(x+1,y) ? 1 : 0);
+    return bits;
+  }catch(e){ return null; }
+}
+function hamming(a,b){ var n=0; for(var i=0;i<64;i++) if(a[i]!==b[i]) n++; return n; }
+var SIMILAR_MAX = 4;     // 64個のうち違いがこの数以下なら「ほぼ同じ」
+async function mergeSimilar(usable, exactGroups, onProgress){
+  var inExact = new Set(); exactGroups.forEach(function(g){ g.items.forEach(function(it){ inExact.add(it); }); });
+  var reps = [];
+  exactGroups.forEach(function(g){ reps.push({ members: g.items, rep: g.items[0] }); });
+  usable.forEach(function(it){ if(!inExact.has(it)) reps.push({ members: [it], rep: it }); });
+  var done = 0;
+  for(var i=0;i<reps.length;i++){ reps[i].h = await dhash(reps[i].rep.file); done++; if(onProgress && done%10===0) onProgress(done, reps.length, '見た目を調べています'); }
+  var parent = reps.map(function(_,i){ return i; });
+  function find(x){ while(parent[x]!==x){ parent[x]=parent[parent[x]]; x=parent[x]; } return x; }
+  for(var a=0;a<reps.length;a++){ if(!reps[a].h) continue;
+    for(var b=a+1;b<reps.length;b++){ if(!reps[b].h) continue;
+      if(hamming(reps[a].h, reps[b].h) <= SIMILAR_MAX) parent[find(a)] = find(b); } }
+  var clusters = new Map();
+  reps.forEach(function(r,i){ var k=find(i); if(!clusters.has(k)) clusters.set(k,[]); clusters.get(k).push(r); });
+  var out = [];
+  clusters.forEach(function(rs){
+    var members = []; rs.forEach(function(r){ members = members.concat(r.members); });
+    if(members.length < 2) return;
+    var g = makeGroup(members, rs.length > 1); if(rs.length > 1) g.similar = true;
+    out.push(g);
+  });
+  return out;
+}
+var COPY_MARK = /( \(\d+\)|（\d+）|\(\d+\))$|のコピー|コピー|[ _-]copy( \d+)?$/i;
+function copyScore(it){ var base=it.name.replace(/\.[^.]*$/,''); return COPY_MARK.test(base) ? 1 : 0; }
+function makeGroup(arr, preferBig){
+  var sorted = arr.slice().sort(function(a,b){
+    return (preferBig ? b.size-a.size : 0) || copyScore(a)-copyScore(b) || a.mtime-b.mtime || a.path.split('/').length-b.path.split('/').length || a.name.length-b.name.length || (a.path<b.path?-1:1);
+  });
+  return { items: sorted, keep: 0 };   // keep: items 内の「残す」の位置
+}
+
+/* ---------- 表示 ---------- */
+function summary(){
+  var g = state.groups, n = 0, bytes = 0;
+  g.forEach(function(x){ x.items.forEach(function(it,i){ if(i!==x.keep){ n++; bytes += it.size; } }); });
+  return { groups: g.length, move: n, bytes: bytes };
+}
+function renderSummary(){
+  var s = summary();
+  $('sum').innerHTML = '<div><b>'+state.items.length+'</b>調べた枚数</div><div><b>'+s.groups+'</b>重複のグループ</div><div><b>'+s.move+'</b>移す枚数</div><div><b>'+fmtSize(s.bytes)+'</b>空く容量</div>';
+  $('btnMove').disabled = !(s.move>0 && state.mode==='fs' && state.root);
+  $('btnCsv').disabled = !(s.move>0);
+}
+var urls = [];
+function revokeAll(){ urls.forEach(function(u){ URL.revokeObjectURL(u); }); urls = []; }
+function renderGroups(reset){
+  var box = $('groups');
+  if(reset){ revokeAll(); box.innerHTML=''; state.shown = 0; }
+  var end = Math.min(state.groups.length, state.shown + PAGE);
+  for(var gi=state.shown; gi<end; gi++) box.appendChild(groupEl(gi));
+  state.shown = end;
+  $('btnMore').hidden = !(state.shown < state.groups.length);
+  $('btnMore').textContent = 'さらに表示（残り '+(state.groups.length-state.shown)+' グループ）';
+}
+function groupEl(gi){
+  var g = state.groups[gi], el = document.createElement('div');
+  el.className = 'group';
+  var head = document.createElement('div'); head.className='gh';
+  head.textContent = 'グループ '+(gi+1)+(g.similar?'：見た目がほぼ同じ写真が ':'：同じ写真が ')+g.items.length+' 枚（'+fmtSize(g.items[0].size)+(g.similar?'ほか':'')+'）';
+  el.appendChild(head);
+  var mem = document.createElement('div'); mem.className='members'; el.appendChild(mem);
+  g.items.forEach(function(it,i){
+    var m = document.createElement('div'); m.className = 'm '+(i===g.keep?'keep':'move');
+    var th = document.createElement('div'); th.className='th';
+    if(PREVIEW_EXT.indexOf(it.ext)>=0){
+      var img = document.createElement('img'); var u = URL.createObjectURL(it.file); urls.push(u); img.src = u; img.loading='lazy'; img.alt=it.name; th.appendChild(img);
+    } else { th.textContent = 'プレビューなし（'+it.ext.toUpperCase()+'）'; }
+    m.appendChild(th);
+    var info = document.createElement('div');
+    info.innerHTML = '<span class="tag '+(i===g.keep?'keep':'move')+'">'+(i===g.keep?'残す':'移す')+'</span> '+esc(it.path)+'<br>'+fmtDate(it.mtime);
+    m.appendChild(info);
+    var lab = document.createElement('label'); var r = document.createElement('input'); r.type='radio'; r.name='keep'+gi; r.checked=(i===g.keep);
+    r.addEventListener('change', function(){ g.keep = i; var ne = groupEl(gi); el.replaceWith(ne); renderSummary(); if(state.mode!=='fs') fillDelList(); });
+    lab.appendChild(r); lab.appendChild(document.createTextNode(' この1枚を残す')); m.appendChild(lab);
+    mem.appendChild(m);
+  });
+  return el;
+}
+
+/* ---------- 移動（削除はしない） ---------- */
+function pad(n,w){ return ('000000'+n).slice(-w); }
+async function moveDuplicates(root, groups, onProgress){
+  var now = new Date();
+  var dirName = DUP_PREFIX+'_'+now.getFullYear()+pad(now.getMonth()+1,2)+pad(now.getDate(),2)+'-'+pad(now.getHours(),2)+pad(now.getMinutes(),2);
+  var dupDir = await root.getDirectoryHandle(dirName, { create:true });
+  var list = [];
+  groups.forEach(function(g,gi){ g.items.forEach(function(it,i){ if(i!==g.keep) list.push({ it: it, keep: g.items[g.keep], gi: gi }); }); });
+  var ok = 0, fail = [], logLines = ['移動の記録（'+now.toLocaleString('ja-JP')+'）','移す前の場所 → 移した先（'+dirName+'）／ 残した写真','' ];
+  for(var n=0;n<list.length;n++){
+    var x = list[n], it = x.it;
+    var newName = pad(n+1,4)+'_'+it.name;
+    try{
+      if(!it.parent) throw new Error('元のフォルダを特定できません');
+      var fh = await dupDir.getFileHandle(newName, { create:true });
+      var w = await fh.createWritable();
+      await it.file.stream().pipeTo(w);                        // 書き込み後に自動で閉じる
+      var copied = await fh.getFile();
+      if(copied.size !== it.size) throw new Error('コピーの大きさが一致しません');
+      await it.parent.removeEntry(it.name);                   // 元の場所から外す(コピー確認後)
+      ok++; logLines.push(it.path+' → '+newName+' ／ 残した写真: '+x.keep.path);
+    }catch(e){
+      fail.push({ path: it.path, error: String(e && e.message || e) });
+      try{ await dupDir.removeEntry(newName); }catch(_){}
+    }
+    if(onProgress) onProgress(n+1, list.length);
+  }
+  try{
+    var lf = await dupDir.getFileHandle('移動記録.txt',{create:true}); var lw = await lf.createWritable();
+    await lw.write(logLines.concat(fail.length?['','移せなかった写真:'].concat(fail.map(function(f){return f.path+'（'+f.error+'）';})):[]).join('\n')); await lw.close();
+  }catch(_){}
+  return { ok: ok, fail: fail, dirName: dirName };
+}
+
+/* ---------- CSV ---------- */
+function csvText(){
+  var rows = [['グループ','区分','場所','大きさ(byte)','更新日時']];
+  state.groups.forEach(function(g,gi){ g.items.forEach(function(it,i){ rows.push([gi+1, i===g.keep?'残す':'移す', it.path, it.size, fmtDate(it.mtime)]); }); });
+  return '﻿'+rows.map(function(r){ return r.map(function(c){ return '"'+String(c).replace(/"/g,'""')+'"'; }).join(','); }).join('\r\n');
+}
+
+/* ---------- 画面の操作 ---------- */
+function showInfo(){
+  var el = $('folderInfo'); el.hidden = false;
+  el.textContent = state.mode==='fs'
+    ? '選んだフォルダ：'+state.rootName+'（写真・動画など '+state.items.length+' 件）'
+    : '選んだ写真：'+state.items.length+' 枚';
+  $('sec2').hidden = false; $('sec3').hidden = true; $('sec4').hidden = true;
+  $('scanStat').textContent=''; $('bar').style.width='0';
+}
+async function pick(){
+  $('apiNote').hidden = true;
+  try{
+    var opts = { all: $('optAll').checked };
+    if(HAS_FS){
+      var h = await window.showDirectoryPicker({ mode:'readwrite' });
+      $('folderInfo').hidden=false; $('folderInfo').textContent='フォルダを読み込んでいます…';
+      var out = [];
+      await scanDir(h, '', opts, out);
+      state.root = h; state.rootName = h.name; state.items = out; state.mode = 'fs';
+    }
+    showInfo();
+  }catch(e){
+    if(e && e.name==='AbortError') return;
+    $('apiNote').hidden=false; $('apiNote').textContent='フォルダを読み込めませんでした：'+(e&&e.message||e);
+  }
+}
+async function scan(){
+  if(state.scanning) return; state.scanning = true; $('btnScan').disabled = true;
+  try{
+    var r = await findDuplicates(state.items, function(d,t,lab){ $('bar').style.width=(t?Math.round(d/t*100):100)+'%'; $('scanStat').textContent=(lab||'指紋を調べています')+'… '+d+' / '+t; }, { similar: $('optSimilar').checked });
+    state.groups = r.groups; state.skipped = r.skipped;
+    $('bar').style.width='100%';
+    $('scanStat').textContent = r.groups.length ? '見つかりました' : '同じ写真は見つかりませんでした';
+    $('sec3').hidden = false; $('sec4').hidden = false;
+    renderSummary(); renderGroups(true);
+    $('noMove').hidden = state.mode==='fs'; $('listBox').hidden = state.mode==='fs'; $('btnMove').hidden = state.mode!=='fs'; fillDelList();
+    var lm = state.mode!=='fs'; $('h4t').textContent = lm ? '消す写真を確認する' : '重複を「重複_確認用」フォルダへ移す'; $('p4').hidden = lm; $('noMove').hidden = true;
+    if(!r.groups.length){ $('groups').innerHTML='<div class="msg ok">同じ写真はありませんでした。</div>'; $('btnMove').disabled=true; $('btnCsv').disabled=true; }
+  }catch(e){
+    $('scanStat').textContent='エラー：'+(e&&e.message||e);
+  }finally{ state.scanning=false; $('btnScan').disabled=false; }
+}
+async function doMove(){
+  var s = summary();
+  if(!s.move) return;
+  if(!confirm('同じ写真 '+s.move+' 枚（'+fmtSize(s.bytes)+'）を、「'+DUP_PREFIX+'」フォルダへ移します。\nファイルは削除しません。移してよいですか？')) return;
+  $('btnMove').disabled = true;
+  $('log').hidden=false; $('log').textContent='';
+  try{
+    var perm = await state.root.requestPermission({ mode:'readwrite' });
+    if(perm !== 'granted') throw new Error('フォルダの書き込みが許可されませんでした');
+    var res = await moveDuplicates(state.root, state.groups, function(d,t){ $('log').textContent='移しています… '+d+' / '+t; });
+    var html = '<div class="msg ok">'+res.ok+' 枚を「'+esc(res.dirName)+'」へ移しました。残した写真はそのままです。</div>';
+    if(res.fail.length) html += '<div class="msg err">移せなかった写真が '+res.fail.length+' 枚あります（元の場所に残っています）：<br>'+res.fail.map(function(f){return esc(f.path)+'（'+esc(f.error)+'）';}).join('<br>')+'</div>';
+    $('result').innerHTML = html; $('log').hidden = true;
+    state.items = state.items.filter(function(it){ return !state.groups.some(function(g){ return g.items.some(function(x,i){ return x===it && i!==g.keep; }); }); });
+    $('folderInfo').textContent = '選んだフォルダ：'+state.rootName+'（写真・動画など '+state.items.length+' 件。重複を移したあとの件数です）';
+    state.groups = []; renderSummary(); $('groups').innerHTML=''; $('btnMore').hidden=true; $('btnMove').disabled=true;
+  }catch(e){
+    $('result').innerHTML = '<div class="msg err">移動できませんでした：'+esc(e&&e.message||e)+'</div>'; $('btnMove').disabled=false;
+  }
+}
+function fillDelList(){
+  var lines = [];
+  state.groups.forEach(function(g,gi){ g.items.forEach(function(it,i){ if(i!==g.keep) lines.push(it.path+'（残す写真：'+g.items[g.keep].path+'）'); }); });
+  $('delList').value = lines.join('\n');
+}
+async function copyList(){
+  var t = $('delList').value;
+  try{ await navigator.clipboard.writeText(t); $('btnCopy').textContent='コピーしました'; }
+  catch(e){ $('delList').select(); try{ document.execCommand('copy'); $('btnCopy').textContent='コピーしました'; }catch(_){ $('btnCopy').textContent='長押しでコピーしてください'; } }
+  setTimeout(function(){ $('btnCopy').textContent='名前の一覧をコピー'; }, 2500);
+}
+function saveCsv(){
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csvText()],{type:'text/csv'})); a.download='写真の重複一覧.csv'; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); },500);
+}
+
+/* ---------- 初期化 ---------- */
+var fi = document.createElement('input'); fi.type='file'; fi.id='fileInput'; fi.multiple=true; fi.accept='image/*,video/*,.heic,.heif'; fi.hidden=true; document.body.appendChild(fi);
+fi.addEventListener('change', function(){
+  if(!fi.files.length) return;
+  var items = itemsFromFileList(fi.files, { all: true });
+  state.root = null; state.mode='list'; state.items = items; state.rootName = '選んだ写真';
+  showInfo();
+  fi.value = '';
+});
+$('btnPick').addEventListener('click', pick);
+$('btnPhotos').addEventListener('click', function(){ $('apiNote').hidden=true; $('fileInput').click(); });
+$('btnCopy').addEventListener('click', copyList);
+$('btnScan').addEventListener('click', scan);
+$('btnMove').addEventListener('click', doMove);
+$('btnCsv').addEventListener('click', saveCsv);
+$('btnMore').addEventListener('click', function(){ renderGroups(false); });
+$('btnPick').hidden = !HAS_FS;
+$('pickNote').textContent = HAS_FS ? 'パソコン（Chrome / Edge）では、「フォルダを選ぶ」で重複を別フォルダへ移せます。選ぶと「ファイルの編集を許可しますか」と出ますので「変更を保存」を選んでください。「写真を選ぶ」は、選んだ写真の中から重複の一覧を出します。' : 'iPadなどでは、「写真を選ぶ」から、調べたい写真をまとめて選んでください（ファイルアプリのフォルダ、または写真アプリ）。重複の一覧を出します。写真の削除は、一覧を見て写真アプリ／ファイルアプリで行ってください。';
+window.__dupTool = { mergeSimilar:mergeSimilar, dhash:dhash, scanDir:scanDir, findDuplicates:findDuplicates, moveDuplicates:moveDuplicates, makeGroup:makeGroup, copyScore:copyScore, state:state, itemsFromFileList:itemsFromFileList };
+})();
+</script>
+</body>
+</html>
