@@ -88,6 +88,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <button class="danger" id="btnMove">重複を移す</button>
       <button id="btnCsv">一覧をCSVで保存</button>
     </div>
+    <div id="zipBox" hidden>
+      <div class="row"><button class="primary" id="btnZip">重複を除いた写真を「整理版ZIP」にまとめる</button></div>
+      <p class="note">元の写真は消えません。重複を除いた写真だけをZIPにまとめます。保存したあと、ファイルアプリでZIPをタップして展開し、中身が揃っていれば、<b>元のフォルダを丸ごと削除</b>してください（削除は「最近削除した項目」に残ります）。</p>
+      <div id="zipLinks"></div>
+    </div>
     <div class="msg info" id="noMove" hidden>このブラウザ（iPadなど）では、ファイルを移せません。下の「消す写真の名前一覧」を見て、写真アプリまたはファイルアプリで消してください。パソコンのChrome / Edgeで開くと、重複を別フォルダへ移せます。</div>
     <div id="listBox" hidden>
       <h3 style="font-size:15px;margin:12px 0 4px">消す写真の名前一覧</h3>
@@ -307,6 +312,80 @@ async function moveDuplicates(root, groups, onProgress){
   return { ok: ok, fail: fail, dirName: dirName };
 }
 
+/* ---------- 整理版ZIP（iPad用・元の写真は触らない） ---------- */
+var CRC_T = (function(){ var t=new Uint32Array(256); for(var n=0;n<256;n++){ var c=n; for(var k=0;k<8;k++) c = (c&1) ? (0xEDB88320 ^ (c>>>1)) : (c>>>1); t[n]=c>>>0; } return t; })();
+async function crc32(file){
+  var crc = 0xFFFFFFFF, CH = 8*1024*1024;
+  for(var o=0;o<file.size;o+=CH){ var b = new Uint8Array(await file.slice(o,o+CH).arrayBuffer()); for(var i=0;i<b.length;i++) crc = CRC_T[(crc^b[i])&255] ^ (crc>>>8); }
+  return (crc ^ 0xFFFFFFFF)>>>0;
+}
+function dosStamp(t){ var d=new Date(t), y=Math.max(1980,d.getFullYear()); return { time:(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1), date:((y-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate() }; }
+async function buildZip(entries, onProgress){      // entries: { name, file, mtime }  無圧縮(store)のZIP
+  var enc = new TextEncoder(), parts = [], central = [], offset = 0;
+  for(var n=0;n<entries.length;n++){
+    var e = entries[n], nm = enc.encode(e.name), size = e.file.size, crc = await crc32(e.file), dt = dosStamp(e.mtime);
+    var lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true); lh.setUint16(8,0,true);
+    lh.setUint16(10,dt.time,true); lh.setUint16(12,dt.date,true); lh.setUint32(14,crc,true); lh.setUint32(18,size,true); lh.setUint32(22,size,true);
+    lh.setUint16(26,nm.length,true); lh.setUint16(28,0,true);
+    parts.push(lh.buffer, nm, e.file);
+    var ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true); ch.setUint16(10,0,true);
+    ch.setUint16(12,dt.time,true); ch.setUint16(14,dt.date,true); ch.setUint32(16,crc,true); ch.setUint32(20,size,true); ch.setUint32(24,size,true);
+    ch.setUint16(28,nm.length,true); ch.setUint32(42,offset,true);
+    central.push(ch.buffer, nm);
+    offset += 30 + nm.length + size;
+    if(onProgress) onProgress(n+1, entries.length);
+  }
+  var cdSize = 0; central.forEach(function(p){ cdSize += p.byteLength !== undefined ? p.byteLength : p.length; });
+  var end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,entries.length,true); end.setUint16(10,entries.length,true); end.setUint32(12,cdSize,true); end.setUint32(16,offset,true);
+  return new Blob(parts.concat(central, [end.buffer]), { type:'application/zip' });
+}
+function keptEntries(){                              // 重複で「移す」側を除いた、残す写真すべて
+  var drop = new Set(); state.groups.forEach(function(g){ g.items.forEach(function(it,i){ if(i!==g.keep) drop.add(it); }); });
+  var used = {}, out = [];
+  state.items.forEach(function(it){
+    if(drop.has(it)) return;
+    var nm = it.path || it.name, base = nm, k = 1;
+    while(used[nm.toLowerCase()]){ k++; var dot = base.lastIndexOf('.'); nm = dot>0 ? base.slice(0,dot)+'_'+k+base.slice(dot) : base+'_'+k; }
+    used[nm.toLowerCase()] = 1; out.push({ name: nm, file: it.file, mtime: it.mtime, size: it.size });
+  });
+  return out;
+}
+var ZIP_MAX = 1024*1024*1024, ZIP_MAX_FILES = 5000;   // 1つのZIPは約1GB以内にして、iPadの負担を抑える
+function splitParts(entries){
+  var parts = [], cur = [], bytes = 0;
+  entries.forEach(function(e){
+    if(cur.length && (bytes+e.size > ZIP_MAX || cur.length >= ZIP_MAX_FILES)){ parts.push(cur); cur = []; bytes = 0; }
+    cur.push(e); bytes += e.size;
+  });
+  if(cur.length) parts.push(cur);
+  return parts;
+}
+var zipUrls = [];
+async function makeZips(){
+  var box = $('zipLinks'); zipUrls.forEach(function(u){ URL.revokeObjectURL(u); }); zipUrls = []; box.innerHTML = '';
+  var entries = keptEntries(), parts = splitParts(entries), total = parts.length;
+  if(!entries.length){ box.innerHTML = '<div class="msg err">まとめる写真がありません。</div>'; return; }
+  $('btnZip').disabled = true;
+  var st = document.createElement('div'); st.className='note'; box.appendChild(st);
+  var stamp = (function(){ var d=new Date(); return d.getFullYear()+pad(d.getMonth()+1,2)+pad(d.getDate(),2); })();
+  try{
+    for(var p=0;p<parts.length;p++){
+      var blob = await buildZip(parts[p], function(d,t){ st.textContent='ZIPを作っています… （'+(p+1)+' / '+total+'つ目：'+d+' / '+t+' 枚）'; });
+      var u = URL.createObjectURL(blob); zipUrls.push(u);
+      var fname = '写真_整理版_'+stamp+(total>1?'_'+(p+1)+'of'+total:'')+'.zip';
+      var a = document.createElement('a'); a.href = u; a.download = fname; a.className = 'zipdl';
+      a.style.cssText = 'display:block;margin:8px 0;padding:12px;border:2px solid #2b6cb0;border-radius:10px;font-weight:bold;text-decoration:none;color:#2b6cb0';
+      a.textContent = '保存する：'+fname+'（'+parts[p].length+' 枚・'+fmtSize(parts[p].reduce(function(s,e){return s+e.size;},0))+'）';
+      box.appendChild(a);
+    }
+    st.textContent = '作りました。下の青い枠を押して保存してください（'+total+' つ）。保存先は「ダウンロード」フォルダです。元の写真はそのままです。';
+  }catch(e){ st.textContent = 'ZIPを作れませんでした：'+(e&&e.message||e); }
+  finally{ $('btnZip').disabled = false; }
+}
+
 /* ---------- CSV ---------- */
 function csvText(){
   var rows = [['グループ','区分','場所','大きさ(byte)','更新日時']];
@@ -349,7 +428,7 @@ async function scan(){
     $('scanStat').textContent = r.groups.length ? '見つかりました' : '同じ写真は見つかりませんでした';
     $('sec3').hidden = false; $('sec4').hidden = false;
     renderSummary(); renderGroups(true);
-    $('noMove').hidden = state.mode==='fs'; $('listBox').hidden = state.mode==='fs'; $('btnMove').hidden = state.mode!=='fs'; fillDelList();
+    $('zipBox').hidden = !(state.mode!=='fs' && r.groups.length); $('noMove').hidden = state.mode==='fs'; $('listBox').hidden = state.mode==='fs'; $('btnMove').hidden = state.mode!=='fs'; fillDelList();
     var lm = state.mode!=='fs'; $('h4t').textContent = lm ? '消す写真を確認する' : '重複を「重複_確認用」フォルダへ移す'; $('p4').hidden = lm; $('noMove').hidden = true;
     if(!r.groups.length){ $('groups').innerHTML='<div class="msg ok">同じ写真はありませんでした。</div>'; $('btnMove').disabled=true; $('btnCsv').disabled=true; }
   }catch(e){
@@ -406,10 +485,11 @@ $('btnCopy').addEventListener('click', copyList);
 $('btnScan').addEventListener('click', scan);
 $('btnMove').addEventListener('click', doMove);
 $('btnCsv').addEventListener('click', saveCsv);
+$('btnZip').addEventListener('click', makeZips);
 $('btnMore').addEventListener('click', function(){ renderGroups(false); });
 $('btnPick').hidden = !HAS_FS;
 $('pickNote').textContent = HAS_FS ? 'パソコン（Chrome / Edge）では、「フォルダを選ぶ」で重複を別フォルダへ移せます。選ぶと「ファイルの編集を許可しますか」と出ますので「変更を保存」を選んでください。「写真を選ぶ」は、選んだ写真の中から重複の一覧を出します。' : 'iPadなどでは、「写真を選ぶ」から、調べたい写真をまとめて選んでください（ファイルアプリのフォルダ、または写真アプリ）。重複の一覧を出します。写真の削除は、一覧を見て写真アプリ／ファイルアプリで行ってください。';
-window.__dupTool = { mergeSimilar:mergeSimilar, dhash:dhash, scanDir:scanDir, findDuplicates:findDuplicates, moveDuplicates:moveDuplicates, makeGroup:makeGroup, copyScore:copyScore, state:state, itemsFromFileList:itemsFromFileList };
+window.__dupTool = { mergeSimilar:mergeSimilar, dhash:dhash, scanDir:scanDir, findDuplicates:findDuplicates, moveDuplicates:moveDuplicates, makeGroup:makeGroup, copyScore:copyScore, state:state, itemsFromFileList:itemsFromFileList, buildZip:buildZip, keptEntries:keptEntries, splitParts:splitParts };
 })();
 </script>
 </body>
