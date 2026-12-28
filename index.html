@@ -48,7 +48,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 <body>
 <div class="wrap">
   <h1>写真の重複整理</h1>
-  <p class="lead">何度もコピーして増えてしまった同じ写真を見つけて、1枚だけ残します。<b>写真は削除しません。</b>写真はこの端末の中だけで処理し、外へは送りません。パソコン（Chrome / Edge）では重複を別フォルダへ移せます。iPadでは「どれを消せばよいか」を一覧にします。</p>
+  <p class="lead">何度もコピーして増えてしまった同じ写真を見つけて、1枚だけ残します。<b>写真は削除しません。</b>写真はこの端末の中だけで処理し、外へは送りません。パソコン（Chrome / Edge）では重複を別フォルダへ移せます。iPadでは、重複を除いた写真を「整理版ZIP」にまとめます（そのあと、元のフォルダを丸ごと削除します）。</p>
 
   <div class="card" id="sec1">
     <h2><span class="step">1</span>写真を選ぶ</h2>
@@ -488,7 +488,7 @@ $('btnCsv').addEventListener('click', saveCsv);
 $('btnZip').addEventListener('click', makeZips);
 $('btnMore').addEventListener('click', function(){ renderGroups(false); });
 $('btnPick').hidden = !HAS_FS;
-$('pickNote').textContent = HAS_FS ? 'パソコン（Chrome / Edge）では、「フォルダを選ぶ」で重複を別フォルダへ移せます。選ぶと「ファイルの編集を許可しますか」と出ますので「変更を保存」を選んでください。「写真を選ぶ」は、選んだ写真の中から重複の一覧を出します。' : 'iPadなどでは、「写真を選ぶ」から、調べたい写真をまとめて選んでください（ファイルアプリのフォルダ、または写真アプリ）。重複の一覧を出します。写真の削除は、一覧を見て写真アプリ／ファイルアプリで行ってください。';
+$('pickNote').textContent = HAS_FS ? 'パソコン（Chrome / Edge）では、「フォルダを選ぶ」で重複を別フォルダへ移せます。選ぶと「ファイルの編集を許可しますか」と出ますので「変更を保存」を選んでください。「写真を選ぶ」は、選んだ写真の中から重複の一覧を出します。' : 'iPadなどでは、「写真を選ぶ」→「ファイルを選択」から、整理したいフォルダの写真をまとめて選んでください（写真ライブラリから選ぶと、HEICがJPEGに変わることがあります）。重複を除いた写真を「整理版ZIP」にまとめられます。保存したZIPをファイルアプリで展開し、中身を確認してから、元のフォルダを丸ごと削除してください。';
 window.__dupTool = { mergeSimilar:mergeSimilar, dhash:dhash, scanDir:scanDir, findDuplicates:findDuplicates, moveDuplicates:moveDuplicates, makeGroup:makeGroup, copyScore:copyScore, state:state, itemsFromFileList:itemsFromFileList, buildZip:buildZip, keptEntries:keptEntries, splitParts:splitParts };
 })();
 </script>
